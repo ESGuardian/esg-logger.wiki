@@ -47,7 +47,7 @@ System - Audit System Integrity
 ```
 curl -XPUT 'http://localhost:9200/_template/win-proc-list' -d@/etc/logstash/win-proc-list-template.json
 ```
-Еще одна проблема. В стандартном индексе `winlogbeat` есть поле `event_data.NewProcessName`, но в него пишется полный путь к файлу с программой. Это не очень здорово для анализа, поскольку один и тот же по сути модуль может запускаться из разных путей (например из профиля пользователя). Нам нужно добавить поле `event_data.NewProcessBareName`, которое будет содержать "голое" имя файла. И еще надо добавить парочку полей: `event_data.NewProcessSeverity` и `event_data.NewProcessSeverityComment`. Последнее поле разумно сделать `analyzed`. В стандартном шаблоне для `winlogbeat` новые поля объявляются `not_analyzed`. Значит нужно внести правку в шаблон для этого поля. Это нужно сделать до перезапуска `logstash`.  Правленный шаблон для elastic версии 2.х можно взять [здесь](https://github.com/ESGuardian/esg-logger/blob/master/ELK/etc/logstash/winlogbeat.template-es2x.json). Или вставьте в свой шаблон в нужное место фрагмент:
+Еще одна проблема. В стандартном индексе `winlogbeat` есть поле `event_data.NewProcessName`, но в него пишется полный путь к файлу с программой. Это не очень здорово для анализа, поскольку один и тот же по сути модуль может запускаться из разных путей (например из профиля пользователя). Нам нужно добавить поле `event_data.NewProcessBareName`, которое будет содержать "голое" имя файла. И еще надо добавить парочку полей: `event_data.NewProcessSeverity` и `event_data.NewProcessSeverityComment`. Последнее поле разумно сделать `analyzed`. В стандартном шаблоне для `winlogbeat` новые поля объявляются `not_analyzed`. Значит нужно внести правку в шаблон для этого поля. Это нужно сделать до перезапуска `logstash`.  Правленный шаблон для elastic версии 2.х можно взять [здесь](https://github.com/ESGuardian/esg-logger/blob/master/ELK/etc/logstash/winlogbeat.template-es2x.json) или [для версии 5.х](https://github.com/ESGuardian/esg-logger/blob/master/ELK/etc/logstash/winlogbeat.template.json). Или вставьте в свой шаблон в нужное место фрагмент для версии 2.х:
 ```
         "event_data": {
           "properties": {
@@ -55,6 +55,17 @@ curl -XPUT 'http://localhost:9200/_template/win-proc-list' -d@/etc/logstash/win-
               "ignore_above": 1024,
               "index": "analyzed",
               "type": "string"
+            }
+          }
+        },
+```
+или для версии 5.х
+```
+        "event_data": {
+          "properties": {
+            "NewProcessSeverityComment": {
+              "norms": false,
+              "type": "text"
             }
           }
         },

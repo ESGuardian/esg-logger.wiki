@@ -77,8 +77,6 @@ curl -XPUT 'http://localhost:9200/_template/win-proc-list' -d@/etc/logstash/win-
             mutate {
                 add_field => {
                     "[event_data][NewProcessBareName]" => "NewProcessBareName"
-                    "[event_data][NewProcessSeverity]" => "Неизвестный"
-                    "[event_data][NewProcessSeverityComment]" => "Авто"
                 }
             }
             ruby {
@@ -87,4 +85,10 @@ curl -XPUT 'http://localhost:9200/_template/win-proc-list' -d@/etc/logstash/win-
         }
     }
 ```
-Прекрасно. Стоит подождать недельку, пока elastic наберет серьезную базу событий аудита. После чего можно будет создать начальный профиль - список "обычных" процессов в нашей системе. Для этого мы будем использовать два консольных скрипта [get_proc_list.py](https://github.com/ESGuardian/esg-logger/blob/master/ELK/usr/local/bin/get_proc_list.py) и [set_proc_list.py](https://github.com/ESGuardian/esg-logger/blob/master/ELK/usr/local/bin/set_proc_list.py). Первый скрипт пройдется по записям аудита и создаст файл с уникальными именами процессов вида: proc_name:Неизвестный:Авто. Этот файл можно открыть в текстовом редакторе и заменить `Неизвестный` на `Обычный`. Делайте это с некоторой осторожностью. Вдруг у вас там вирус затесался. Пометить его обычным процессом - плохая идея.
+Пора перезапустить `logstash`.  
+Прекрасно. Стоит подождать недельку, пока elastic наберет серьезную базу событий аудита. После чего можно будет создать начальный профиль - список "обычных" процессов в нашей системе. Для этого мы будем использовать два консольных скрипта [get_proc_list.py](https://github.com/ESGuardian/esg-logger/blob/master/ELK/usr/local/bin/get_proc_list.py) и [set_proc_list.py](https://github.com/ESGuardian/esg-logger/blob/master/ELK/usr/local/bin/set_proc_list.py). Первый скрипт пройдется по записям аудита и создаст файл с уникальными именами процессов вида: proc_name:Неизвестный:Авто. Этот файл можно открыть в текстовом редакторе и заменить `Неизвестный` на `Обычный`. Делайте это с некоторой осторожностью. Вдруг у вас там вирус затесался. Пометить его обычным процессом - плохая идея. После редактирования и сохранения файла, запускаем `set_proc_list.py`. Всё. Первый профиль записан.  
+## Пополнение логов раскраской процессов
+Сначала не забудем, что мы должны установить плагин elasticsearch для logstash. Если мы еще этого не делали, то идем в домашний каталог logstash, не забываем, что они разные для разных версий. У меня logstash 2.4. Её домашний каталог: /opt/logstash. У версий 5.0 - /usr/share/logstash. Из домашнего каталога запускаем команду:
+```
+bin/logstash-plugin install logstash-filter-elasticsearch
+```   

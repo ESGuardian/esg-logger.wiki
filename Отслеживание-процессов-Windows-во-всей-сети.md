@@ -6,4 +6,41 @@
 Об этом смотреть в [документации на ELK](https://www.elastic.co/guide/index.html). Дополнительно о конфигурации ELK для маленьких (200-300 хостов) компаний можно почитать в моей статье ["Elastic для маленьких. Оптимизируем для небольшой компании"](https://esguardian.ru/2016/12/25/elastic-for-little-ones-optimize-for-a-small-company/).  
 
 Теперь надо раскатать на все хосты в нашей сети [winlogbeat](https://www.elastic.co/guide/en/beats/winlogbeat/current/index.html). Один из способов - использовать MS System Center Configuration Manager. Этот способ описан в моей статье [Логи Windows на ELK](https://esguardian.ru/2016/12/18/windows-logs-to-elk/), кстати этот способ может быть использован и для ручной установки.  
+## Настройка аудита событий в Windows
+Общие сведения об аудите безопасности смотрите [здесь](https://technet.microsoft.com/ru-ru/library/mt431897(v=vs.85).aspx). Мы будем использовать расширенные политики аудита безопасности. Как минимум нам надо включить Аудит создания процессов. Я рекомендую использовать такой шаблон политик (извините, что не по-русски, это я писал для администратора англоязычного контроллера домена):
+```
+    Обязательная конфигурация аудита.
+Устанавливать для всех серверов и рабочих станций групповой политикой, не перекрывать эту политику.
+Для недоменных станций и серверов настроить в локальной политике безопасности (gpedit.msc) 
 
+    Включение расширенной политики аудита
+
+Computer Configuration -> Policies -> Windows Settings.
+
+Audit: Force audit policy subcategory settings (Windows Vista or later) to override audit policy category settings
+выставить Enable
+
+    Необходимые настройки
+
+Account Logon - Audit Other Account Logon Events
+Account Management - Все политики
+Detailed Tracking - Audit Process Creation
+Detailed Tracking - Audit Process Termination
+Logon/Logoff - Audit Account Lockout
+Logon/Logoff - Audit Logoff
+Logon/Logoff - Audit Logon
+Logon/Logoff - Audit Other Logon/Logoff Events
+Logon/Logoff - Audit Special Logon
+Policy Change - Audit Audit Policy Change
+Policy Change - Audit Authentication Policy Change
+Policy Change - Audit Authorization Policy Change
+Policy Change - Audit Other Policy Change Events
+System - Audit Security State Change
+System - Audit Security System Extension
+System - Audit System Integrity
+
+Для перечисленных политик должен быть включен аудит успех/отказ. 
+Для остальных политик в группе должно быть установлено состояние "ненастроено".
+```
+## Подготовка реестра процессов в нашей сети
+Нам понадобится вспомогательный индекс `win-proc-list`. Сначала мы создадим его шаблон и запишем в elastic. Готовый шаблон можно взять [здесь](https://github.com/ESGuardian/esg-logger/blob/master/ELK/etc/logstash/win-proc-list-template.json)

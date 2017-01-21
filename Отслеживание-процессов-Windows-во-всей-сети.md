@@ -43,4 +43,48 @@ System - Audit System Integrity
 Для остальных политик в группе должно быть установлено состояние "ненастроено".
 ```
 ## Подготовка реестра процессов в нашей сети
-Нам понадобится вспомогательный индекс `win-proc-list`. Сначала мы создадим его шаблон и запишем в elastic. Готовый шаблон можно взять [здесь](https://github.com/ESGuardian/esg-logger/blob/master/ELK/etc/logstash/win-proc-list-template.json)
+Нам понадобится вспомогательный индекс `win-proc-list`. Сначала мы создадим его шаблон и запишем в elastic. Готовый шаблон можно взять [здесь](https://github.com/ESGuardian/esg-logger/blob/master/ELK/etc/logstash/win-proc-list-template.json). Я обычно складываю шаблоны в `/etc/logstash`. Теперь нам нужно отправить шаблон в elastic командой с консоли:
+```
+curl -XPUT 'http://localhost:9200/_template/win-proc-list' -d@/etc/logstash/win-proc-list-template.json
+```
+Еще одна проблема. В стандартном индексе `winlogbeat` есть поле `event_data.NewProcessName`, но в него пишется полный путь к файлу с программой. Это не очень здорово для анализа, поскольку один и тот же по сути модуль может запускаться из разных путей (например из профиля пользователя). Нам нужно добавить поле `event_data.NewProcessBareName`, которое будет содержать "голое" имя файла. И еще надо добавить парочку полей: `event_data.NewProcessSeverity` и `event_data.NewProcessSeverityComment`. Последнее поле разумно сделать `analyzed`. В стандартном шаблоне для `winlogbeat` новые поля объявляются `not_analyzed`. Значит нужно внести правку в шаблон для этого поля. Это нужно сделать до перезапуска `logstash`.  Правленный шаблон для elastic версии 2.х можно взять [здесь](https://github.com/ESGuardian/esg-logger/blob/master/ELK/etc/logstash/winlogbeat.template-es2x.json). Или вставьте в свой шаблон в нужное место фрагмент:
+```
+        "event_data": {
+          "properties": {
+            "NewProcessSeverityComment": {
+              "ignore_above": 1024,
+              "index": "analyzed",
+              "type": "string"
+            }
+          }
+        },
+```
+Я держу шаблоны в каталоге `/etc/logstash` и во всех файлах конфигурации `logstash` написано перезагружать шаблон в `elastic` при запуске `logstash`.   
+Еще нам понадобится [elasticsearch filter plugin for logstash](https://www.elastic.co/guide/en/logstash/current/plugins-filters-elasticsearch.html), по указанной ссылке вы прочитаете, как его добавить.
+
+Теперь нам нужно добавить необходимые поля к индексу `winlogbeat-*`. Мы это сделаем в фильтре Logstash. Можно взять мой готовый [файл конфигурации для logstash](https://github.com/ESGuardian/esg-logger/blob/master/ELK/etc/logstash/conf.d/03-beats.conf). Но пока его лучше не включать в полном объеме. Пока у нас нет индекса с профилем процессов, нет надобности записывать в elastic "мусорные" значения полей. Пока нам нужен только этот фрагмент в секции `filter`:
+```
+    if [beat][hostname] {
+        ruby {code => "event['beat']['hostname'] = event['beat']['hostname'].downcase;"}
+    }
+    if [type] == "wineventlog" {
+        if [event_data][LogonType] {
+            ruby { 
+                code => "dict = {'0'=>'Системный', '1'=>'Неизвестный', '2'=>'Интерактивный', '3'=>'Сетевой', '4'=>'Пакетный', '5'=>'Как Сервис', '6'=>'Прокси', '7'=>'Снятие блокировки (локально)', '8'=>'Сетевой (открытый текст)', '9'=>'Новая учетная запись', '10'=>'Интерактивный (удаленно)', '11'=>'Интерактивный (из кэша)', '12'=>'Интерактивный (удаленно, из кэша)', '13'=>'Снятие блокировки (из кэша)'}; key = event['event_data']['LogonType']; event['event_data']['LogonType'] = dict[key];"
+            }        
+        }
+        if [event_data][NewProcessName] {
+            mutate {
+                add_field => {
+                    "[event_data][NewProcessBareName]" => "NewProcessBareName"
+                    "[event_data][NewProcessSeverity]" => "Неизвестный"
+                    "[event_data][NewProcessSeverityComment]" => "Авто"
+                }
+            }
+            ruby {
+                code => "event['event_data']['NewProcessBareName'] = event['event_data']['NewProcessName'].split('\\')[-1];"            
+            }                    
+        }
+    }
+```
+Прекрасно. Стоит подождать недельку, пока elastic наберет серьезную базу событий аудита. После чего можно будет создать начальный профиль - список "обычных" процессов в нашей системе. Для этого мы будем использовать два консольных скрипта [get_proc_list.py](https://github.com/ESGuardian/esg-logger/blob/master/ELK/usr/local/bin/get_proc_list.py) и [set_proc_list.py](https://github.com/ESGuardian/esg-logger/blob/master/ELK/usr/local/bin/set_proc_list.py). Первый скрипт пройдется по записям аудита и создаст файл с уникальными именами процессов вида: proc_name:Неизвестный:Авто. Этот файл можно открыть в текстовом редакторе и заменить `Неизвестный` на `Обычный`. Делайте это с некоторой осторожностью. Вдруг у вас там вирус затесался. Пометить его обычным процессом - плохая идея.

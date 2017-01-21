@@ -88,7 +88,42 @@ curl -XPUT 'http://localhost:9200/_template/win-proc-list' -d@/etc/logstash/win-
 Пора перезапустить `logstash`.  
 Прекрасно. Стоит подождать недельку, пока elastic наберет серьезную базу событий аудита. После чего можно будет создать начальный профиль - список "обычных" процессов в нашей системе. Для этого мы будем использовать два консольных скрипта [get_proc_list.py](https://github.com/ESGuardian/esg-logger/blob/master/ELK/usr/local/bin/get_proc_list.py) и [set_proc_list.py](https://github.com/ESGuardian/esg-logger/blob/master/ELK/usr/local/bin/set_proc_list.py). Первый скрипт пройдется по записям аудита и создаст файл с уникальными именами процессов вида: proc_name:Неизвестный:Авто. Этот файл можно открыть в текстовом редакторе и заменить `Неизвестный` на `Обычный`. Делайте это с некоторой осторожностью. Вдруг у вас там вирус затесался. Пометить его обычным процессом - плохая идея. После редактирования и сохранения файла, запускаем `set_proc_list.py`. Всё. Первый профиль записан.  
 ## Пополнение логов раскраской процессов
-Сначала не забудем, что мы должны установить плагин elasticsearch для logstash. Если мы еще этого не делали, то идем в домашний каталог logstash, не забываем, что они разные для разных версий. У меня logstash 2.4. Её домашний каталог: /opt/logstash. У версий 5.0 - /usr/share/logstash. Из домашнего каталога запускаем команду:
+Сначала не забудем, что мы должны установить плагин elasticsearch для logstash. Если мы еще этого не делали, то идем в домашний каталог `logstash`, не забываем, что они разные для разных версий. У меня `logstash 2.4`. Её домашний каталог: `/opt/logstash`. У версий 5.x - `/usr/share/logstash`. Из домашнего каталога запускаем команду:
 ```
 bin/logstash-plugin install logstash-filter-elasticsearch
 ```   
+Теперь можно установить окончательный файл конфигурации `logstash`, либо взяв мой, указанный в ссылке выше, либо поменяв в своем секцию `filter` вот так:
+```
+    if [beat][hostname] {
+        ruby {code => "event['beat']['hostname'] = event['beat']['hostname'].downcase;"}
+    }
+    if [type] == "wineventlog" {
+        if [event_data][LogonType] {
+            ruby { 
+                code => "dict = {'0'=>'Системный', '1'=>'Неизвестный', '2'=>'Интерактивный', '3'=>'Сетевой', '4'=>'Пакетный', '5'=>'Как Сервис', '6'=>'Прокси', '7'=>'Снятие блокировки (локально)', '8'=>'Сетевой (открытый текст)', '9'=>'Новая учетная запись', '10'=>'Интерактивный (удаленно)', '11'=>'Интерактивный (из кэша)', '12'=>'Интерактивный (удаленно, из кэша)', '13'=>'Снятие блокировки (из кэша)'}; key = event['event_data']['LogonType']; event['event_data']['LogonType'] = dict[key];"
+            }        
+        }
+        if [event_data][NewProcessName] {
+            mutate {
+                add_field => {
+                    "[event_data][NewProcessBareName]" => "NewProcessBareName"
+                    "[event_data][NewProcessSeverity]" => "Неизвестный"
+                    "[event_data][NewProcessSeverityComment]" => "Авто"
+                }
+            }
+            ruby {
+                code => "event['event_data']['NewProcessBareName'] = event['event_data']['NewProcessName'].split('\\')[-1];"            
+            }
+            elasticsearch {
+                add_tag => ["%{[event_data][NewProcessBareName]}"]
+                index => "win-proc-list"
+                query => "proc_name:%{[event_data][NewProcessBareName]}"
+                
+                fields => [["severity","[event_data][NewProcessSeverity]"], ["comment","[event_data][NewProcessSeverityComment]"]]
+            }
+        
+        }
+    }
+```
+Перезапускаем `logstash`. Раскраска логов началась.   
+Периодически мы можем обновлять наш каталог процессов с помощью скриптов `get_proc_list` и `set_proc_list`.
